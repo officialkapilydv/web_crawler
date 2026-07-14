@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Product Crawler</title>
+<style>
+  :root {
+    --bg: #f4f6fa; --card: #ffffff; --ink: #1c2733; --muted: #6b7a8c;
+    --accent: #1f4e79; --accent-hover: #2a659c; --border: #dde4ec;
+    --ok: #1e7d46; --err: #b3362c; --warn: #9a6700;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .subtitle { color: var(--muted); margin: 0 0 28px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 20px 22px; margin-bottom: 20px;
+    box-shadow: 0 1px 3px rgba(16,42,67,.06);
+  }
+  form { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field.url { flex: 1 1 320px; }
+  label { font-size: 12.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  input {
+    padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px;
+    font-size: 15px; outline: none; background: #fbfcfe;
+  }
+  input:focus { border-color: var(--accent); background: #fff; }
+  input#maxPages { width: 110px; }
+  button {
+    padding: 10px 22px; border: 0; border-radius: 7px; cursor: pointer;
+    background: var(--accent); color: #fff; font-size: 15px; font-weight: 600;
+  }
+  button:hover { background: var(--accent-hover); }
+  button:disabled { background: #9db4c8; cursor: default; }
+  button.small { padding: 6px 14px; font-size: 13px; }
+  button.ghost { background: transparent; color: var(--err); border: 1px solid var(--border); }
+  button.ghost:hover { background: #fdf1f0; }
+  .error-banner { color: var(--err); margin-top: 10px; font-size: 14px; display: none; }
+
+  h2 { font-size: 17px; margin: 0 0 14px; }
+  .job { border-top: 1px solid var(--border); padding: 14px 0; }
+  .job:first-of-type { border-top: 0; }
+  .job-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .job-url { font-weight: 600; word-break: break-all; }
+  .badge {
+    font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 999px;
+    text-transform: uppercase; letter-spacing: .03em;
+  }
+  .badge.running { background: #e7f0fb; color: var(--accent); }
+  .badge.queued, .badge.cancelling { background: #fff4d6; color: var(--warn); }
+  .badge.completed { background: #e2f4e8; color: var(--ok); }
+  .badge.failed, .badge.cancelled { background: #fbe7e5; color: var(--err); }
+  .job-meta { color: var(--muted); font-size: 13px; margin-top: 3px; }
+  .job-actions { margin-left: auto; display: flex; gap: 8px; }
+  a.download {
+    display: inline-block; padding: 6px 14px; border-radius: 7px; font-size: 13px;
+    background: var(--ok); color: #fff; text-decoration: none; font-weight: 600;
+  }
+  a.download:hover { background: #24984f; }
+  .progress-bar { height: 7px; background: #e8edf3; border-radius: 999px; margin-top: 10px; overflow: hidden; }
+  .progress-fill { height: 100%; background: linear-gradient(90deg, var(--accent), #4a8ec2); border-radius: 999px; transition: width .6s ease; }
+  .counts { display: flex; gap: 22px; margin-top: 8px; font-size: 13.5px; color: var(--muted); }
+  .counts b { color: var(--ink); font-size: 16px; margin-right: 4px; }
+  .logs {
+    margin-top: 10px; background: #10202f; color: #b9d3e8; border-radius: 7px;
+    font: 12px/1.55 Consolas, monospace; padding: 10px 14px;
+    max-height: 190px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+  }
+  .empty { color: var(--muted); font-style: italic; padding: 8px 0; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🛒 Product Crawler</h1>
+  <p class="subtitle">Crawl a website, detect product pages, extract details, and download the results as Excel.</p>
+
+  <div class="card">
+    <form id="crawlForm">
+      <div class="field url">
+        <label for="url">Website URL</label>
+        <input id="url" type="text" placeholder="https://example-shop.com" required autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="maxPages">Max pages</label>
+        <input id="maxPages" type="number" min="1" max="500" value="50">
+      </div>
+      <button id="startBtn" type="submit">Start crawl</button>
+    </form>
+    <div class="error-banner" id="formError"></div>
+  </div>
+
+  <div class="card">
+    <h2>Jobs</h2>
+    <div id="jobs"><div class="empty">No jobs yet — start a crawl above.</div></div>
+  </div>
+</div>
+
+<script>
+const form = document.getElementById('crawlForm');
+const urlInput = document.getElementById('url');
+const maxPagesInput = document.getElementById('maxPages');
+const startBtn = document.getElementById('startBtn');
+const formError = document.getElementById('formError');
+const jobsEl = document.getElementById('jobs');
+
+const openLogs = new Set(); // job ids whose log panel is expanded
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  formError.style.display = 'none';
+  startBtn.disabled = true;
+  try {
+    const res = await fetch('/api/jobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: urlInput.value, maxPages: parseInt(maxPagesInput.value, 10) || 50 })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to start job');
+    urlInput.value = '';
+    openLogs.add(data.id);
+    await refresh();
+  } catch (err) {
+    formError.textContent = err.message;
+    formError.style.display = 'block';
+  } finally {
+    startBtn.disabled = false;
+  }
+});
+
+async function cancelJob(id) {
+  await fetch('/api/jobs/' + id + '/cancel', { method: 'POST' }).catch(() => {});
+  refresh();
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function jobHtml(job, detail) {
+  const p = job.progress || {};
+  const pct = job.maxPages ? Math.min(100, Math.round(((p.pagesCrawled || 0) / job.maxPages) * 100)) : 0;
+  const active = job.status === 'running' || job.status === 'cancelling';
+  const when = new Date(job.createdAt).toLocaleString();
+
+  let statusLine = '';
+  if (job.status === 'failed') statusLine = '<div class="job-meta" style="color:var(--err)">Error: ' + esc(job.error) + '</div>';
+  if (job.skippedSite) statusLine = '<div class="job-meta" style="color:var(--warn)">Site skipped: ' + esc(job.reason) + '</div>';
+  if (job.status === 'running' && job.rateLimit) {
+    if (job.rateLimit.waiting) {
+      statusLine += '<div class="job-meta" style="color:var(--warn)">⏳ The site is rate-limiting the crawler — paused, retrying in ~' + job.rateLimit.resumeInSec + 's (not stuck)</div>';
+    } else if (job.rateLimit.throttled) {
+      statusLine += '<div class="job-meta" style="color:var(--warn)">🐢 Site is throttling — crawling slowly, one page at a time</div>';
+    }
+  }
+
+  const logs = detail && detail.logs && openLogs.has(job.id)
+    ? '<div class="logs" id="logs-' + job.id + '">' + detail.logs.map(esc).join('\n') + '</div>'
+    : '';
+
+  return `
+  <div class="job" data-id="${job.id}">
+    <div class="job-head">
+      <span class="badge ${esc(job.status)}">${esc(job.status)}</span>
+      <span class="job-url">${esc(job.domain)}</span>
+      <div class="job-actions">
+        ${job.downloadUrl ? `<a class="download" href="${esc(job.downloadUrl)}">⬇ Excel</a>` : ''}
+        ${(job.status === 'running' || job.status === 'queued') ? `<button class="small ghost" onclick="cancelJob('${job.id}')">Cancel</button>` : ''}
+      </div>
+    </div>
+    <div class="job-meta">${esc(job.url)} · started ${esc(when)} · limit ${job.maxPages} pages</div>
+    ${statusLine}
+    ${active || job.status === 'completed' ? `
+      <div class="progress-bar"><div class="progress-fill" style="width:${active ? pct : 100}%"></div></div>
+      <div class="counts">
+        <span><b>${p.pagesCrawled || 0}</b> pages crawled</span>
+        <span><b>${p.productsFound || 0}</b> products found</span>
+        <span><b>${p.queued || 0}</b> queued</span>
+        <span><b>${p.skipped || 0}</b> skipped</span>
+      </div>` : ''}
+    <details ${openLogs.has(job.id) ? 'open' : ''} data-log-toggle="${job.id}">
+      <summary>Activity log</summary>
+      ${logs || '<div class="logs">…</div>'}
+    </details>
+  </div>`;
+}
+
+let refreshing = false;
+async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
+  try {
+    const jobs = await (await fetch('/api/jobs')).json();
+    if (!jobs.length) {
+      jobsEl.innerHTML = '<div class="empty">No jobs yet — start a crawl above.</div>';
+      return;
+    }
+    // Fetch logs only for jobs whose panel is open
+    const details = {};
+    await Promise.all(jobs.filter((j) => openLogs.has(j.id)).map(async (j) => {
+      details[j.id] = await (await fetch('/api/jobs/' + j.id)).json();
+    }));
+    jobsEl.innerHTML = jobs.map((j) => jobHtml(j, details[j.id])).join('');
+    jobsEl.querySelectorAll('details[data-log-toggle]').forEach((d) => {
+      d.addEventListener('toggle', () => {
+        const id = d.getAttribute('data-log-toggle');
+        if (d.open) openLogs.add(id); else openLogs.delete(id);
+      });
+    });
+    jobsEl.querySelectorAll('.logs[id^="logs-"]').forEach((el) => { el.scrollTop = el.scrollHeight; });
+  } catch { /* transient polling errors are fine */ }
+  finally { refreshing = false; }
+}
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
